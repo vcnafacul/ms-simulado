@@ -194,26 +194,26 @@ export class ContentRepository extends BaseRepository<Content> {
     return this.model.countDocuments({ deleted: { $ne: true } });
   }
 
+  // `subject` e `frente` são `type: Types.ObjectId` (do mongoose), que vira
+  // Mixed e grava o id em texto. Um `$lookup` por `localField` compara texto
+  // com o `_id` (ObjectId) e não acha nada — a tabela do Monitoramento ficava
+  // vazia. Compara os dois lados como texto, que serve para os dois formatos.
   async getStatsByFrente(): Promise<any[]> {
+    const lookupPorId = (from: string, campo: string, as: string) => ({
+      $lookup: {
+        from,
+        let: { id: { $toString: campo } },
+        pipeline: [
+          { $match: { $expr: { $eq: [{ $toString: '$_id' }, '$$id'] } } },
+        ],
+        as,
+      },
+    });
     return this.model.aggregate([
       { $match: { deleted: { $ne: true } } },
-      {
-        $lookup: {
-          from: 'subjects',
-          localField: 'subject',
-          foreignField: '_id',
-          as: 'subjectData',
-        },
-      },
+      lookupPorId('subjects', '$subject', 'subjectData'),
       { $unwind: '$subjectData' },
-      {
-        $lookup: {
-          from: 'frentes',
-          localField: 'subjectData.frente',
-          foreignField: '_id',
-          as: 'frenteData',
-        },
-      },
+      lookupPorId('frentes', '$subjectData.frente', 'frenteData'),
       { $unwind: '$frenteData' },
       {
         $group: {
